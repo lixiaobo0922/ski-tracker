@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Thingy:52 滑雪数据采集</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <style>
+        body { font-family: sans-serif; text-align: center; padding: 20px; }
+        #data-log { margin-top: 20px; font-family: monospace; font-size: 14px; background: #eee; padding: 10px; height: 200px; overflow-y: scroll; }
+        button { padding: 15px 30px; font-size: 18px; margin: 10px; border-radius: 10px; cursor: pointer; }
+        .connect { background-color: #4CAF50; color: white; }
+        .download { background-color: #008CBA; color: white; }
+    </style>
+</head>
+<body>
+    <h2>Thingy:52 Pro Logger</h2>
+    <button class="connect" onclick="connect()">连接 Thingy:52</button>
+    <button class="download" onclick="downloadCSV()">下载 CSV 数据</button>
+    
+    <div id="status">状态: 等待连接...</div>
+    <div id="data-display">
+        <p>Roll: <span id="roll">0</span>° | Pitch: <span id="pitch">0</span>°</p>
+    </div>
+    <div id="data-log">--- 日志显示 ---<br></div>
+
+    <script>
+        let logData = [["timestamp", "w", "x", "y", "z"]];
+        const QUAT_UUID = "ef680404-9b35-4933-9b10-52ffa9740042";
+
+        async function connect() {
+            try {
+                const device = await navigator.bluetooth.requestDevice({
+                    filters: [{ namePrefix: 'Thingy' }],
+                    optionalServices: ['ef680400-9b35-4933-9b10-52ffa9740042']
+                });
+
+                const server = await device.gatt.connect();
+                const service = await server.getPrimaryService('ef680400-9b35-4933-9b10-52ffa9740042');
+                const char = await service.getCharacteristic(QUAT_UUID);
+
+                await char.startNotifications();
+                document.getElementById('status').innerText = "状态: 已连接";
+
+                char.addEventListener('characteristicvaluechanged', (event) => {
+                    const view = event.target.value;
+                    // 解析四元数 (Q30格式)
+                    const w = view.getInt32(0, true) / (1 << 30);
+                    const x = view.getInt32(4, true) / (1 << 30);
+                    const y = view.getInt32(8, true) / (1 << 30);
+                    const z = view.getInt32(12, true) / (1 << 30);
+
+                    const ts = new Date().toISOString();
+                    logData.push([ts, w, x, y, z]);
+
+                    // 界面简单反馈
+                    document.getElementById('roll').innerText = (Math.atan2(2*(w*x + y*z), 1 - 2*(x*x + y*y)) * 180 / Math.PI).toFixed(2);
+                    
+                    const log = document.getElementById('data-log');
+                    log.innerHTML = `${ts}: W=${w.toFixed(2)}<br>` + log.innerHTML;
+                });
+
+            } catch (error) {
+                console.log(error);
+                alert("连接失败: " + error);
+            }
+        }
+
+        function downloadCSV() {
+            let csvContent = "data:text/csv;charset=utf-8," 
+                + logData.map(e => e.join(",")).join("\n");
+            const encodedUri = encodeURI(csvContent);
+            const link = document.createElement("a");
+            link.setAttribute("href", encodedUri);
+            link.setAttribute("download", `ski_data_${Date.now()}.csv`);
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        }
+    </script>
+</body>
+</html>
